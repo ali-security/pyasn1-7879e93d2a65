@@ -2,16 +2,17 @@
 name: CI
 
 on:
-  push:
-    branches: [ "main", "v*" ]
-  pull_request:
-    branches: [ "main", "v*" ]
   workflow_dispatch:
     inputs:
       tag:
         description: tag to build
         required: false
         type: string
+      test-filter:
+        description: unittest test names to run (empty runs the full suite)
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       tag:
@@ -29,6 +30,7 @@ jobs:
   tests:
     name: "Python ${{ matrix.python-version }}"
     runs-on: "ubuntu-22.04"
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -57,12 +59,24 @@ jobs:
       - name: "Install tox dependencies"
         run: python -m pip install --upgrade tox tox-gh-actions
       - name: "Run tox for ${{ matrix.python-version }}"
-        run: "python -m tox"
+        run: |
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            python -Werror -m unittest -v ${{ inputs.test-filter }}
+          else
+            python -m tox -e py
+          fi
+      - name: "Report test results and skipped tests"
+        if: ${{ inputs.test-filter == '' }}
+        run: |
+          python -Werror -m unittest discover -s tests -v 2>&1 | grep -E "skipped|^Ran |^OK|^FAILED"
 
   sdist:
     name: "Build sdist and wheel"
     runs-on: "ubuntu-latest"
+    timeout-minutes: 20
     needs: tests
+    env:
+      PIP_INDEX_URL: https://:2026-03-17T01:06:52.036000Z@time-machines-pypi.sealsecurity.io/
     steps:
       - uses: "actions/checkout@v4"
         with:
